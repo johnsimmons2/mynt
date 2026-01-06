@@ -1,0 +1,44 @@
+(* Mynt language grammar in EBNF form *)
+
+program        ::= { definition }
+definition     ::= var_definition | func_definition | load_func
+
+var_definition ::= [ "important" ] type identifier var_declaration
+var_declaration::= "=" number
+                 | "=" json_block
+                 | "from" resource
+                 | event
+
+func_definition::= identifier function
+load_func      ::= "load" function
+main_func      ::= "main" function
+
+function       ::= "{" { statement } "}"
+statement      ::= mc_statement
+                 | if_statement
+                 | run_statement
+                 | mynt_statement
+
+run_statement  ::= "run" identifier [ "delay" duration ]
+if_statement   ::= "if" expression function [ "else" function ]
+
+mc_statement   ::= identifier { token }            (* raw MC command line *)
+mynt_statement ::= type identifier "=" expression  (* placeholder for Mynt directives *)
+
+expression     ::= condition { ( "or" | "and" ) condition }
+condition      ::= operand operator operand
+operand        ::= identifier | number | string | "(" expression ")"
+operator       ::= "==" | "!=" | ">" | "<" | ">=" | "<=" | "+" | "-" | "*" | "/" | "%"
+
+json_block     ::= "{" { string ":" json_value [ "," ] } "}"
+json_value     ::= string | number | json_block
+
+event          ::= "$" event_name
+event_name     ::= "deathCount" | "playerKillCount"
+
+type           ::= "score" | "number" | "zombie" | "pig" | "chicken" | "enderman"
+identifier     ::= /[A-Za-z_][A-Za-z0-9_-]*/
+number         ::= /[0-9]+(\.[0-9]+)?/
+string         ::= /"([^"\\]|\\.)*"|\'([^\'\\]|\\.)*\'/
+resource       ::= ( [A-Za-z]: )? ( ( "/" | "\\" ) [A-Za-z0-9_@\\-^!#$%&+={}\\[\\]]+ )* "." [A-Za-z0-9]{1,6}
+duration       ::= number [ "s" | "t" ]
