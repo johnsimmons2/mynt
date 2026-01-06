@@ -1,8 +1,11 @@
+"""Parser and AST definitions for the Mynt language."""
+
 import json
-import mynt.tokenizer
-import pyparsing as pp
-import mynt.logging as lg
 from enum import Enum
+from typing import List, Optional, Tuple
+
+import mynt.logging as lg
+from mynt.tokenizer import Token
 
 lgl = lg.Logger.log
 lgll = lg.LogLevel
@@ -187,7 +190,7 @@ class MyntError(SyntaxError):
         super().__init__(args)
 
 class Parser:
-    def __init__(self, tokens):
+    def __init__(self, tokens: List[Token]):
         self.tokens = tokens
         self.position = 0
         self.anonymousId = 0
@@ -195,19 +198,20 @@ class Parser:
         self._prevctx = "root"
         self.ast = {}
 
-    def peek(self):
+    def peek(self) -> Optional[Tuple[str, str]]:
         if self.position < len(self.tokens):
             return self.tokens[self.position]
-        else:
-            return None
+        return None
         
-    def consume(self):
+    def consume(self) -> Optional[Tuple[str, str]]:
         if self.position < len(self.tokens):
             token = self.tokens[self.position]
             self.position += 1
             return token
-        else:
-            return None
+        return None
+
+    def _is_eol(self, token: Tuple[str, str]) -> bool:
+        return token[0] in ["EOL", "EOF"] or token[1] in ["EOL", "EOF"]
         
     def _node(self, typ):
         if isinstance(typ, ASTNodeType):
@@ -249,11 +253,23 @@ class Parser:
         jsonNode = self._node(ASTNodeType.JSON)
         js = {}
         indent = 1
-        while self.consume()[1] != "}" and indent != 0:
-            if self.peek()[0] == "STRING":
-                key = str(self.consume()[1]).strip("\"")
+        while True:
+            tok = self.consume()
+            if not tok:
+                raise MyntError("Unexpected end of input while parsing JSON block.")
+            if tok[1] == "}":
+                indent -= 1
+                if indent == 0:
+                    break
+                continue
+            if tok[0] == "STRING":
+                key = str(tok[1]).strip("\"")
                 colon = self.consume()
+                if not colon or colon[1] != ":":
+                    raise MyntError("Expected ':' in JSON block.")
                 valtok = self.consume()
+                if not valtok:
+                    raise MyntError("Unexpected end of input in JSON value.")
                 if valtok[1] == "{":
                     indent += 1
                     val = self._jsonStatement().data
@@ -262,11 +278,9 @@ class Parser:
                         val = str(valtok[1]).strip("\"")
                     elif valtok[0] == "NUMBER":
                         val = float(valtok[1])
+                    else:
+                        raise MyntError(f"Unexpected JSON value token {valtok}")
                 js[key] = val
-            elif self.peek()[1] == "{":
-                indent += 1
-            elif self.peek()[1] == "}":
-                indent -= 1
         jsonNode.data = js
         try:
             jso = json.dumps(js)
@@ -278,11 +292,13 @@ class Parser:
     def _statement(self):
         lgl(lgll.DEBUG, f"STATEMENT: {self.position}")
         token = self.consume()
+        if not token:
+            raise MyntError("Unexpected end of file while parsing statement.")
         if token[0] == "SYMBOL" and token[1] == "{":
             raise MyntError("Unexpected symbol '{'")
         elif token[0] == "ID":
             # If the current statement is an ID followed by an equals, it is an assignment.
-            if self.peek()[1] == "=":
+            if self.peek() and self.peek()[1] == "=":
                 node = self._blockOrExp(True)
                 asNode = self._node(ASTNodeType.ASSIGNMENT_STATEMENT)
                 asNode.variable = IdentifierNode()
@@ -297,7 +313,7 @@ class Parser:
                 # Get the entire line of code, if it contains a curly brace, it is a json object.
                 command = f"{token[1]}"
                 nt = self.consume()
-                while nt[1] != "EOL":
+                while nt and not self._is_eol(nt):
                     if nt[1] == "{":
                         jsn = self._jsonStatement()
                         command += f" {jsn.json}"
@@ -319,13 +335,13 @@ class Parser:
                 func.name = funcName
                 run.function = func
 
-                if self.peek()[0] == "KEYWORD":
+                if self.peek() and self.peek()[0] == "KEYWORD":
                     token = self.consume()
                     if token[1] == "delay":
-                        if self.peek()[0] != "NUMBER":
+                        if not self.peek() or self.peek()[0] != "NUMBER":
                             raise MyntError(f"Unexpected token: {self.peek()[1]}")
-                        run.delay = self.peek()[1]
-                elif self.peek()[1] != "EOL":
+                        run.delay = self.consume()[1]
+                elif self.peek() and not self._is_eol(self.peek()):
                     raise MyntError(f"Unexpected run statement syntax at: {self.peek()[1]}")
 
                 return run
@@ -401,8 +417,8 @@ class Parser:
                 elif token[1] == "}":
                     indent -= 1
                     token = self.consume()
-                elif token[1] == "EOL" or token[1] == "EOF":
-                    self.consume()
+                elif token[0] in ["EOL", "EOF"] or token[1] in ["EOL", "EOF"]:
+                    token = self.consume()
                 else:
                     statement = self._statement()
                     statement.parent = node
@@ -429,18 +445,18 @@ class Parser:
         atom = self._atom(tok)
         node.left = atom
         atom.parent = node
-        if self.peek()[1] in ["+", "*", "-", "/", "**", "<", ">", "<=", ">=", "==", "!="]:
+        if self.peek() and self.peek()[1] in ["+", "*", "-", "/", "**", "<", ">", "<=", ">=", "==", "!="]:
             tok = self.consume()
             node.operator = tok[1]
             expNode = self._expression()
             node.right = expNode
             expNode.parent = node
-        elif self.peek()[1] in VALID_IF_PARAMETERS:
+        elif self.peek() and self.peek()[1] in VALID_IF_PARAMETERS:
             node.operator = self.consume()[1]
             expNode = self._expression()
             node.right = expNode
             expNode.parent = node
-        elif self.peek()[1] != "{" and self.peek()[1] != "EOL":
+        elif self.peek() and self.peek()[1] not in ["{", "EOL"] and self.peek()[0] != "EOL":
             raise MyntError(f"Unknown expression syntax: {tok}, {node.left}, {self.peek()}")
         if node.operator == None:
             return node.left
@@ -515,7 +531,7 @@ class Parser:
 
         nextToken = self.peek()
         # Make sure the sequence is the correct grammar for this statement.
-        if nextToken[1] not in ["=", "EOL", "EOF", "from"] and nextToken[1][1] == "$":
+        if nextToken and nextToken[1] not in ["=", "EOL", "EOF", "from"] and nextToken[1].startswith("$"):
             raise MyntError(f"Important val: {important}, Unexpected Symbol {self.peek()}. Expected declaration or assignment.")
 
         # Todo: finish
@@ -529,25 +545,35 @@ class Parser:
         if isLoadableType:
             lgl(lgll.DEBUG, f"LOADABLE_TYPE\t{self._ctx}")
             # If there was no equal sign nor a from keyword, then we will try to load the variable by its name and context.
-            if token[1] in ["EOL", "EOF"]:
+            if token[0] in ["EOL", "EOF"] or token[1] in ["EOL", "EOF"]:
                 node.assignment = self._loadFromName(node.variable)
                 return node
             if token[1] == "=":
-                if nextToken[0] == "SYMBOL":
+                # Score declarations can include inline pipes and raw text (e.g., scoreboard bindings).
+                if assignmentType == "score":
+                    raw_tokens = []
+                    cursor = self.peek()
+                    while cursor and not self._is_eol(cursor):
+                        raw_tokens.append(cursor[1])
+                        self.consume()
+                        cursor = self.peek()
+                    node.assignment = " ".join(raw_tokens).strip()
+                    return node
+                if nextToken and nextToken[0] == "SYMBOL":
                     if nextToken[1] == "{":
                         assignment = self._block(assignment=True)
                         assignment.parent = node
                         node.assignment = assignment
-                    elif nextToken[1] == "EOL" or nextToken[1] == "EOF":
+                    elif self._is_eol(nextToken):
                         resource = self._loadFromName(token[1])
                         resource.parent = node
                         node.assignment = resource
                     else:
                         raise MyntError(f"Unexpected symbol {nextToken[1]} after equal sign.")
-                elif nextToken[0] == "STRING":
+                elif nextToken and nextToken[0] == "STRING":
                     node.assignment = self._loadFromResource(nextToken[1])
                     self.consume()
-                elif nextToken[0] == "ID":
+                elif nextToken and nextToken[0] == "ID":
                     node.assignment = self._loadFromName(nextToken[1])
                     self.consume()
                 else:
@@ -559,7 +585,7 @@ class Parser:
         else:
             lgl(lgll.DEBUG, f"NOT_LOADABLE_TYPE\t{self._ctx}")
             if token[1] == "=":
-                if nextToken[1] != "EOL" and nextToken[1] != "EOF":
+                if nextToken and not self._is_eol(nextToken):
                         node.assignment = self._expression()
                 else:
                     raise MyntError(f"Unexpected symbol {nextToken[1]} after equal sign.")
@@ -580,7 +606,10 @@ class Parser:
         while self.peek():
             t = self.peek()
             self._ctx = self._prevctx
-            if t[0] == "COMMENT" or t[0] == "WHTSPC":
+            if t[0] == "EOF" or t[1] == "EOF":
+                break
+            if t[0] in ["COMMENT", "WHTSPC", "EOL"]:
+                self.consume()
                 # Do not include in ast
                 continue
             elif t[0] == "PRIMITIVE":

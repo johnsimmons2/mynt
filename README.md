@@ -73,3 +73,20 @@ functions = [
 
 ## Benefits to Mynt?
 No clue, but it is fun to make and it completely takes out the issue of having to structure and navigate dozens of folders and commands...
+
+## High-level feature roadmap
+
+The following roadmap summarizes the language and compiler capabilities needed to support richer Minecraft datapack behaviors:
+
+- **Locked/animated doors with keys**: grammar for keyed interactables and multi-block structures, asset-backed door templates, and compiler support for item checks, consumption, and staged open animations with particles/sounds.
+- **Custom music and SFX**: syntax for defining/playing sound resources with volume/pitch/falloff options, compiler helpers that emit `playsound`/`stopsound`, and looping/area music triggers via scheduled functions.
+- **Invisible trigger areas and events**: language constructs for trigger volumes with enter/exit handlers, compiled to marker-based detection plus cooldowns, with spawn/event hooks and resettable minigame scaffolding.
+- **Checkpoint save/load**: persistent state groups and `$save`/`$load` actions compiled to scoreboard/storage serialization, including reload-safe reset policies.
+- **Cutscenes and camera splines**: cutscene/timeline grammar, spline asset loading, camera/rotation sampling helpers, and scheduled sequences that synchronize movement, dialogue, particles, and sounds with skip/interrupt support.
+- **Core DSL/runtime upgrades**: expanded operators/conditions, richer event primitives (custom events, timers, cooldowns), function composition/scheduling utilities, and updated docs/VS Code grammar to reflect new syntax.
+
+## Next development step
+
+Connect the hardened tokenizer/parser to richer compiler validations: ensure variables referenced in expressions are declared, emit clear errors for unknown identifiers or mismatched types, and generate well-formed datapack functions from the parsed AST (starting with `main`/`load` flows) so the sample project compiles end-to-end.
+
+See `docs/usage.md` for currently implemented syntax and compiler behavior.
